@@ -1,0 +1,49 @@
+{
+  "name": "@bedrocka-tools/calc",
+  "version": "1.0.0",
+  "description": "Open-source TypeScript implementations of every financial calculator on Bedrocka Tools sites (bizmathpro.com et al). The math behind 'the calculator that shows its work.'",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "license": "MIT",
+  "author": {
+    "name": "Byron Malone",
+    "email": "byron@bedrockatools.com",
+    "url": "https://bizmathpro.com/authors/byron-malone"
+  },
+  "homepage": "https://bedrockatools.com",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bedrocka-ventures/bedrocka-tools-calc.git"
+  },
+  "bugs": {
+    "url": "https://github.com/bedrocka-ventures/bedrocka-tools-calc/issues",
+    "email": "info@bedrockatools.com"
+  },
+  "keywords": [
+    "calculator",
+    "finance",
+    "small-business",
+    "sba",
+    "irs",
+    "cash-runway",
+    "business-valuation",
+    "dscr",
+    "saas-metrics",
+    "open-source-math",
+    "primary-source-citations"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "^2.1.5",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.5"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
