@@ -8,6 +8,14 @@
  *     "not yet built" vs. "built but errored" cleanly.
  */
 
+/**
+ * Tri-state gap status used by every gap-analyzer calculator.
+ *   - green:  meets or exceeds operator-grade benchmark
+ *   - yellow: within 70-100% of benchmark; flag but no immediate risk
+ *   - red:    below 70% of benchmark; material under-coverage
+ */
+export type GapStatus = "green" | "yellow" | "red";
+
 export class NotImplementedError extends Error {
   public readonly calculator: string;
 
