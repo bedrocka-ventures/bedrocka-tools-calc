@@ -101,6 +101,13 @@ export interface QbiDeductionInputs {
    * base. Optional; default 0. >= 0.
    */
   netCapitalGains?: number;
+  /**
+   * Whether the QBI comes from a trade or business the taxpayer is ACTIVE in.
+   * Gates the §199A(i) $400 minimum, which only an "applicable taxpayer" gets.
+   * Defaults TRUE — this module's callers are solo operators modelling their
+   * own business. Set false for purely passive QBI.
+   */
+  activeQbi?: boolean;
   /** Filing status — sets the default threshold and phase-out range. */
   filingStatus: QbiFilingStatus;
   /**
@@ -131,7 +138,13 @@ export interface QbiDeductionInputs {
 }
 
 /** Which §199A regime governed the final deduction. */
-export type QbiAppliedLimitation = "none" | "phase-in" | "full-limit" | "sstb-phaseout-full";
+export type QbiAppliedLimitation =
+  | "none"
+  | "phase-in"
+  | "full-limit"
+  | "sstb-phaseout-full"
+  /** §199A(i) minimum floor applied (Pub. L. 119-21 §70105(b)(1)). */
+  | "section-199a-i-minimum";
 
 export interface QbiDeductionResult {
   /** 20% × min(qbi, incomeLimitBase) — before wage/SSTB limits. */
@@ -142,6 +155,12 @@ export interface QbiDeductionResult {
   wageAndPropertyLimit: number;
   /** Which limitation regime applied. */
   appliedLimitation: QbiAppliedLimitation;
+  /**
+   * TRUE when the §199A(i) $400 minimum raised the deduction above the computed
+   * amount (Pub. L. 119-21 §70105(b)(1)). Surfaced so a UI can say WHY the
+   * number is $400 rather than the arithmetic the user expected.
+   */
+  minimumApplied: boolean;
   /** Final QBI deduction after all limits (2 dp). */
   qbiDeduction: number;
   /** qbiDeduction / qbi × 100 (0 when qbi is 0) (2 dp). */
@@ -150,13 +169,59 @@ export interface QbiDeductionResult {
 
 /** The statutory 20% QBI rate. */
 export const QBI_RATE = 0.2;
-/** 2025 §199A threshold — single. */
+
+/*
+ * §199A DID NOT SUNSET — corrected 2026-07-28.
+ *
+ * This module defaulted to 2025 figures and the site described §199A as
+ * "scheduled to expire after 2025". Public Law 119-21 §70105 changed all of it,
+ * effective for taxable years beginning after 2025-12-31:
+ *
+ *   §70105(b)(1) — REPEALED the termination. Old §199A(i) read "This section
+ *                  shall not apply to taxable years beginning after December 31,
+ *                  2025"; it is now a $400 MINIMUM deduction for active QBI.
+ *   §70105(a)    — WIDENED the phase-in band from $50,000/$100,000 to
+ *                  $75,000/$150,000.
+ *
+ * The band change is not cosmetic: every taxpayer inside the phase-in range got
+ * a materially different deduction for 2026, and this module was still
+ * computing the 2025 answer. Verified against the statute text (26 U.S.C.
+ * §199A, amendment notes) and IRS Rev. Proc. 2025-32 §3.26, whose published
+ * 2026 phase-in tops confirm the arithmetic exactly:
+ *   MFJ    $553,500 − $403,500 = $150,000 ✓
+ *   Single $276,750 − $201,750 = $75,000  ✓
+ *
+ * ⚠️ Note the IRS's own "Qualified business income deduction" newsroom page
+ * still said "ending on or before December 31, 2025" when this was written.
+ * The statute and the Rev. Proc. are the sources; a summary page is not.
+ */
+
+/** 2026 §199A threshold — single / all other returns. Rev. Proc. 2025-32 §3.26. */
+export const QBI_THRESHOLD_2026_SINGLE = 201_750;
+/** 2026 §199A threshold — married filing jointly. Rev. Proc. 2025-32 §3.26. */
+export const QBI_THRESHOLD_2026_MFJ = 403_500;
+/** 2026 phase-in band width — single. Pub. L. 119-21 §70105(a). */
+export const QBI_PHASEIN_2026_SINGLE = 75_000;
+/** 2026 phase-in band width — MFJ. Pub. L. 119-21 §70105(a). */
+export const QBI_PHASEIN_2026_MFJ = 150_000;
+
+/**
+ * §199A(i) minimum deduction for active QBI, added by Pub. L. 119-21
+ * §70105(b)(1) for taxable years beginning after 2025-12-31: an "applicable
+ * taxpayer" deducts the GREATER of the computed amount or $400. Both figures
+ * are inflation-adjusted for taxable years beginning after 2026 (base 2025).
+ */
+export const QBI_MINIMUM_DEDUCTION_2026 = 400;
+/** §199A(i)(2)(A): "applicable taxpayer" = aggregate ACTIVE QBI ≥ $1,000. */
+export const QBI_MINIMUM_ACTIVE_QBI_FLOOR_2026 = 1_000;
+
+/** 2025 §199A threshold — single. Historical; see the note above. */
 export const QBI_THRESHOLD_2025_SINGLE = 197_300;
-/** 2025 §199A threshold — married filing jointly. */
+/** 2025 §199A threshold — married filing jointly. Historical. */
 export const QBI_THRESHOLD_2025_MFJ = 394_600;
-/** 2025 phase-in band width — single. */
+/** 2025 phase-in band width — single. Historical (widened to $75k for 2026). */
 export const QBI_PHASEOUT_SINGLE = 50_000;
-/** 2025 phase-in band width — married filing jointly. */
+/** 2025 phase-in band width — MFJ. Historical (widened to $150k for 2026). */
 export const QBI_PHASEOUT_MFJ = 100_000;
 
 export function computeQbiDeduction(inputs: QbiDeductionInputs): QbiDeductionResult {
@@ -168,8 +233,9 @@ export function computeQbiDeduction(inputs: QbiDeductionInputs): QbiDeductionRes
     isSSTB = false,
     w2Wages = 0,
     ubia = 0,
-    thresholdStart = filingStatus === "mfj" ? QBI_THRESHOLD_2025_MFJ : QBI_THRESHOLD_2025_SINGLE,
-    phaseOutRange = filingStatus === "mfj" ? QBI_PHASEOUT_MFJ : QBI_PHASEOUT_SINGLE,
+    thresholdStart = filingStatus === "mfj" ? QBI_THRESHOLD_2026_MFJ : QBI_THRESHOLD_2026_SINGLE,
+    phaseOutRange = filingStatus === "mfj" ? QBI_PHASEIN_2026_MFJ : QBI_PHASEIN_2026_SINGLE,
+    activeQbi = true,
   } = inputs;
 
   // --- Validation --------------------------------------------------------
@@ -206,6 +272,19 @@ export function computeQbiDeduction(inputs: QbiDeductionInputs): QbiDeductionRes
 
   let qbiDeduction: number;
   let appliedLimitation: QbiAppliedLimitation;
+  /*
+   * QBI that counts toward the §199A(i)(2)(A) "$1,000 of active QUALIFIED
+   * business income" test — which is not the same as the `qbi` input.
+   *
+   * Under §199A(d)(3), an SSTB stops being a qualified trade or business as
+   * taxable income rises: partially through the phase-in band, entirely above
+   * it. Income from a business that is not qualified is not QBI, so a taxpayer
+   * whose only business is a fully-phased-out SSTB has $0 of qualified QBI and
+   * is NOT an applicable taxpayer — no $400 floor. Testing the raw input here
+   * would hand $400 to exactly the taxpayer Congress excluded.
+   * (Caught by CodeRabbit on bedrocka-tools-calc#4.)
+   */
+  let qualifiedQbiForMinimum = qbi;
 
   if (excess <= 0) {
     // --- Regime 1: below the threshold -----------------------------------
@@ -216,9 +295,12 @@ export function computeQbiDeduction(inputs: QbiDeductionInputs): QbiDeductionRes
   } else if (excess >= phaseOutRange) {
     // --- Regime 2: fully above the threshold + range ---------------------
     if (isSSTB) {
-      // SSTB carve-out fully eliminates the deduction above the band.
+      // SSTB carve-out fully eliminates the deduction above the band — and with
+      // it the qualified status of the income, so none of it counts toward the
+      // §199A(i) applicable-taxpayer test.
       qbiDeduction = 0;
       appliedLimitation = "sstb-phaseout-full";
+      qualifiedQbiForMinimum = 0;
     } else {
       // Non-SSTB: capped at the wage-and-property limit.
       qbiDeduction = Math.min(tentativeDeduction, wageAndPropertyLimit);
@@ -243,6 +325,8 @@ export function computeQbiDeduction(inputs: QbiDeductionInputs): QbiDeductionRes
       // magnitude of the SSTB phase-in.)
       const applicablePct = 1 - pct;
       const reducedQbi = qbi * applicablePct;
+      // Only the applicable percentage remains QUALIFIED inside the band.
+      qualifiedQbiForMinimum = reducedQbi;
       const reducedW2 = w2Wages * applicablePct;
       const reducedUbia = ubia * applicablePct;
 
@@ -252,9 +336,29 @@ export function computeQbiDeduction(inputs: QbiDeductionInputs): QbiDeductionRes
     }
   }
 
+  /*
+   * §199A(i) minimum, added by Pub. L. 119-21 §70105(b)(1). An applicable
+   * taxpayer — aggregate ACTIVE QBI of at least $1,000 — deducts the greater of
+   * the computed amount or $400.
+   *
+   * `activeQbi` defaults TRUE because this module's callers are solo operators
+   * modelling their own trade or business. A taxpayer whose QBI is purely
+   * passive is not an "applicable taxpayer"; pass `activeQbi: false` so the
+   * floor does not apply, rather than getting a $400 deduction they cannot take.
+   */
+  const minimumApplied =
+    activeQbi &&
+    qualifiedQbiForMinimum >= QBI_MINIMUM_ACTIVE_QBI_FLOOR_2026 &&
+    qbiDeduction < QBI_MINIMUM_DEDUCTION_2026;
+  if (minimumApplied) {
+    qbiDeduction = QBI_MINIMUM_DEDUCTION_2026;
+    appliedLimitation = "section-199a-i-minimum";
+  }
+
   const effectiveQbiRatePct = qbi > 0 ? (qbiDeduction / qbi) * 100 : 0;
 
   return {
+    minimumApplied,
     tentativeDeduction: round2(tentativeDeduction),
     incomeLimitBase: round2(incomeLimitBase),
     wageAndPropertyLimit: round2(wageAndPropertyLimit),

@@ -6,6 +6,10 @@ import {
   QBI_RATE,
   QBI_THRESHOLD_2025_MFJ,
   QBI_THRESHOLD_2025_SINGLE,
+  QBI_THRESHOLD_2026_SINGLE,
+  QBI_THRESHOLD_2026_MFJ,
+  QBI_PHASEIN_2026_SINGLE,
+  QBI_PHASEIN_2026_MFJ,
   computeQbiDeduction,
 } from "./qbi-deduction";
 
@@ -90,7 +94,10 @@ describe("computeQbiDeduction — fully above threshold, non-SSTB (wage limit)",
     expect(r.appliedLimitation).toBe("full-limit");
   });
 
-  it("above threshold with no W-2 wages and no property → deduction zeros out", () => {
+  it("above threshold with no wages: the computed amount is 0, but §199A(i) floors it at $400", () => {
+    // Pre-2026 this returned $0. Pub. L. 119-21 §70105(b)(1) added a $400
+    // minimum for an applicable taxpayer (active QBI >= $1,000), so an operator
+    // whose wage limit wipes out the deduction still deducts $400.
     const r = computeQbiDeduction({
       qbi: 100_000,
       taxableIncomeBeforeQbi: 300_000,
@@ -99,9 +106,36 @@ describe("computeQbiDeduction — fully above threshold, non-SSTB (wage limit)",
       ubia: 0,
     });
     expect(r.wageAndPropertyLimit).toBe(0);
+    expect(r.qbiDeduction).toBe(400);
+    expect(r.minimumApplied).toBe(true);
+    expect(r.appliedLimitation).toBe("section-199a-i-minimum");
+  });
+
+  it("passive QBI is NOT an applicable taxpayer — no $400 floor", () => {
+    // §199A(i)(2)(A) limits the minimum to ACTIVE qualified trades/businesses.
+    // Handing a passive taxpayer $400 would be a deduction they cannot take.
+    const r = computeQbiDeduction({
+      qbi: 100_000,
+      taxableIncomeBeforeQbi: 300_000,
+      filingStatus: "single",
+      w2Wages: 0,
+      ubia: 0,
+      activeQbi: false,
+    });
     expect(r.qbiDeduction).toBe(0);
+    expect(r.minimumApplied).toBe(false);
     expect(r.appliedLimitation).toBe("full-limit");
-    expect(r.effectiveQbiRatePct).toBe(0);
+  });
+
+  it("QBI below the $1,000 active floor gets no minimum either", () => {
+    const r = computeQbiDeduction({
+      qbi: 900,
+      taxableIncomeBeforeQbi: 300_000,
+      filingStatus: "single",
+      w2Wages: 0,
+    });
+    expect(r.qbiDeduction).toBe(0);
+    expect(r.minimumApplied).toBe(false);
   });
 });
 
@@ -114,6 +148,25 @@ describe("computeQbiDeduction — fully above threshold, SSTB", () => {
       isSSTB: true,
       w2Wages: 50_000, // wages do not save an SSTB above the band
     });
+    // NO $400 floor: above the band an SSTB is not a qualified trade or
+    // business (§199A(d)(3)), so its income is not QBI and the taxpayer fails
+    // the §199A(i)(2)(A) "$1,000 of active QUALIFIED business income" test.
+    // Testing the raw input instead would hand $400 to exactly the taxpayer
+    // Congress excluded.
+    expect(r.qbiDeduction).toBe(0);
+    expect(r.minimumApplied).toBe(false);
+    expect(r.appliedLimitation).toBe("sstb-phaseout-full");
+  });
+
+  it("SSTB above the band with passive QBI stays at $0", () => {
+    const r = computeQbiDeduction({
+      qbi: 100_000,
+      taxableIncomeBeforeQbi: 300_000,
+      filingStatus: "single",
+      isSSTB: true,
+      w2Wages: 50_000,
+      activeQbi: false,
+    });
     expect(r.qbiDeduction).toBe(0);
     expect(r.appliedLimitation).toBe("sstb-phaseout-full");
     expect(r.effectiveQbiRatePct).toBe(0);
@@ -122,11 +175,11 @@ describe("computeQbiDeduction — fully above threshold, SSTB", () => {
 
 describe("computeQbiDeduction — phase-in band, non-SSTB", () => {
   it("at the 50% point the wage limit phases in halfway", () => {
-    // income 222,300 single → excess 25,000 → pct 0.5.
+    // income 239,250 single → excess 37,500 of the 2026 $75,000 band → pct 0.5.
     // tentative 20k; wageLimit 10k; reduction = (20k − 10k) × 0.5 = 5k.
     const r = computeQbiDeduction({
       qbi: 100_000,
-      taxableIncomeBeforeQbi: 222_300,
+      taxableIncomeBeforeQbi: 239_250,
       filingStatus: "single",
       w2Wages: 20_000,
     });
@@ -137,10 +190,10 @@ describe("computeQbiDeduction — phase-in band, non-SSTB", () => {
   });
 
   it("phase-in with ample wages leaves the deduction unreduced", () => {
-    // income 222,300 → pct 0.5; wageLimit huge so fullyLimited = tentative.
+    // income 239,250 → pct 0.5 of the 2026 band; wageLimit huge so fullyLimited = tentative.
     const r = computeQbiDeduction({
       qbi: 100_000,
-      taxableIncomeBeforeQbi: 222_300,
+      taxableIncomeBeforeQbi: 239_250,
       filingStatus: "single",
       w2Wages: 200_000, // 50% = 100k >> tentative 20k
     });
@@ -156,7 +209,7 @@ describe("computeQbiDeduction — phase-in band, SSTB (applicable-% simplificati
     // reducedWageLimit max(10k, 5k) = 10k; deduction = min(10k, 10k) = 10k.
     const r = computeQbiDeduction({
       qbi: 100_000,
-      taxableIncomeBeforeQbi: 222_300,
+      taxableIncomeBeforeQbi: 239_250,
       filingStatus: "single",
       isSSTB: true,
       w2Wages: 40_000,
@@ -165,13 +218,26 @@ describe("computeQbiDeduction — phase-in band, SSTB (applicable-% simplificati
     expect(r.qbiDeduction).toBe(10_000);
   });
 
-  it("SSTB phase-in with no wages → deduction zeros out (reduced wage limit is 0)", () => {
+  it("SSTB inside the band keeps its APPLICABLE% qualified, so the floor can apply", () => {
     const r = computeQbiDeduction({
       qbi: 100_000,
-      taxableIncomeBeforeQbi: 222_300,
+      taxableIncomeBeforeQbi: 239_250,
       filingStatus: "single",
       isSSTB: true,
       w2Wages: 0,
+    });
+    expect(r.qbiDeduction).toBe(400);
+    expect(r.minimumApplied).toBe(true);
+  });
+
+  it("SSTB phase-in with no wages, PASSIVE → still zero, still labelled phase-in", () => {
+    const r = computeQbiDeduction({
+      qbi: 100_000,
+      taxableIncomeBeforeQbi: 239_250,
+      filingStatus: "single",
+      isSSTB: true,
+      w2Wages: 0,
+      activeQbi: false,
     });
     expect(r.appliedLimitation).toBe("phase-in");
     expect(r.qbiDeduction).toBe(0);
@@ -185,7 +251,7 @@ describe("computeQbiDeduction — MFJ vs single thresholds", () => {
       taxableIncomeBeforeQbi: 300_000,
       filingStatus: "mfj",
     });
-    expect(r.appliedLimitation).toBe("none"); // 300k < 394,600
+    expect(r.appliedLimitation).toBe("none"); // 300k < the 2026 MFJ threshold 403,500
     expect(r.qbiDeduction).toBe(20_000);
   });
 
@@ -196,16 +262,43 @@ describe("computeQbiDeduction — MFJ vs single thresholds", () => {
       filingStatus: "single",
       w2Wages: 0,
     });
-    expect(r.appliedLimitation).toBe("full-limit"); // 300k > 197,300 + 50k
-    expect(r.qbiDeduction).toBe(0); // no wages
+    // 300k > the 2026 single band top (201,750 + 75,000 = 276,750), so the wage
+    // limit applies in full → computed 0 → then floored at $400 by §199A(i).
+    expect(r.appliedLimitation).toBe("section-199a-i-minimum");
+    expect(r.qbiDeduction).toBe(400);
   });
 
-  it("threshold + phase-out constants match the year-stamped 2025 values", () => {
+  it("the DEFAULTS are the enacted 2026 figures, not the 2025 ones", () => {
+    // Pub. L. 119-21 §70105(a) widened the band; Rev. Proc. 2025-32 §3.26
+    // publishes the 2026 thresholds. The published phase-in TOPS confirm both:
+    //   MFJ    553,500 − 403,500 = 150,000
+    //   Single 276,750 − 201,750 =  75,000
     expect(QBI_RATE).toBe(0.2);
+    expect(QBI_THRESHOLD_2026_SINGLE).toBe(201_750);
+    expect(QBI_THRESHOLD_2026_MFJ).toBe(403_500);
+    expect(QBI_PHASEIN_2026_SINGLE).toBe(75_000);
+    expect(QBI_PHASEIN_2026_MFJ).toBe(150_000);
+    expect(QBI_THRESHOLD_2026_SINGLE + QBI_PHASEIN_2026_SINGLE).toBe(276_750);
+    expect(QBI_THRESHOLD_2026_MFJ + QBI_PHASEIN_2026_MFJ).toBe(553_500);
+  });
+
+  it("keeps the 2025 figures available, year-stamped, for prior-year modelling", () => {
     expect(QBI_THRESHOLD_2025_SINGLE).toBe(197_300);
     expect(QBI_THRESHOLD_2025_MFJ).toBe(394_600);
     expect(QBI_PHASEOUT_SINGLE).toBe(50_000);
     expect(QBI_PHASEOUT_MFJ).toBe(100_000);
+  });
+
+  it("§199A did not sunset — a 2026 taxpayer still gets a deduction", () => {
+    // The guard on the whole point of this change: before Pub. L. 119-21
+    // §70105(b)(1), §199A(i) read "This section shall not apply to taxable
+    // years beginning after December 31, 2025."
+    const r = computeQbiDeduction({
+      qbi: 100_000,
+      taxableIncomeBeforeQbi: 150_000,
+      filingStatus: "single",
+    });
+    expect(r.qbiDeduction).toBe(20_000);
   });
 
   it("honors user-overridable thresholdStart / phaseOutRange", () => {
