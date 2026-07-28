@@ -16,8 +16,8 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 9
+        # version comes from package.json "packageManager" (pnpm@9.12.0) —
+        # a single source of truth; specifying both makes action-setup error.
 
       - name: Setup Node
         uses: actions/setup-node@v4

@@ -7,17 +7,17 @@
   "license": "MIT",
   "author": {
     "name": "Byron Malone",
-    "email": "byron@bedrockatools.com",
+    "email": "byron@bedrockaventures.com",
     "url": "https://bizmathpro.com/authors/byron-malone"
   },
-  "homepage": "https://bedrockatools.com",
+  "homepage": "https://citedfigures.com",
   "repository": {
     "type": "git",
     "url": "https://github.com/bedrocka-ventures/bedrocka-tools-calc.git"
   },
   "bugs": {
     "url": "https://github.com/bedrocka-ventures/bedrocka-tools-calc/issues",
-    "email": "info@bedrockatools.com"
+    "email": "info@bedrockaventures.com"
   },
   "keywords": [
     "calculator",
@@ -39,11 +39,13 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@types/node": "^24.13.3",
     "@vitest/coverage-v8": "^2.1.5",
     "typescript": "^5.6.3",
     "vitest": "^2.1.5"
   },
   "engines": {
     "node": ">=20"
-  }
+  },
+  "packageManager": "pnpm@9.12.0"
 }

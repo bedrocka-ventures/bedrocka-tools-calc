@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-If you discover a security vulnerability in this repository, please report it privately by emailing **byron@bedrockatools.com** with subject line `[SECURITY] bedrocka-tools-calc: <brief description>`.
+If you discover a security vulnerability in this repository, please report it privately by emailing **byron@bedrockaventures.com** with subject line `[SECURITY] bedrocka-tools-calc: <brief description>`.
 
 Please do **not** open a public GitHub issue for security vulnerabilities — that would expose the issue before it can be addressed.
 
