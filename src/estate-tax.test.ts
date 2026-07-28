@@ -151,6 +151,16 @@ describe("the TCJA sunset is the reason this calculator exists", () => {
     expect(both.current2026.exemptionPerPerson).toBe(EXEMPTION_2026_PER_PERSON);
   });
 
+  it("the DEFAULT call explains the correction — the common path can't be silent", () => {
+    // No scenario passed = the common case. Before this, the correction
+    // recommendation fired only for "2025", so the default returned nothing
+    // about Pub. L. 119-21 on a module whose premise is that the sunset did not
+    // happen. (CodeRabbit, bedrocka-tools-calc#3.)
+    const r = computeEstateTax({ grossEstate: 20_000_000 });
+    expect(r.scenario).toBe("2026");
+    expect(r.recommendations.some((x) => x.includes("119-21"))).toBe(true);
+  });
+
   it("the counterfactual's exposure is measured against ENACTED 2026 law", () => {
     const after = computeEstateTax({ grossEstate: 20_000_000, scenario: "2026-sunset" });
     const enacted2026 = computeEstateTax({ grossEstate: 20_000_000, scenario: "2026" });

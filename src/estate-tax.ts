@@ -496,7 +496,18 @@ export function computeEstateTax(inputs: EstateTaxInputs): EstateTaxResult {
     );
   }
 
-  if (scenario === "2025" && exposureVsAlternateLaw !== null && exposureVsAlternateLaw !== 0) {
+  /*
+   * Fires for BOTH enacted years, not just "2025". `"2026"` is the default, so
+   * the common call — `computeEstateTax({ grossEstate })` with no scenario —
+   * would otherwise return no recommendation mentioning the correction at all,
+   * on a module whose whole point is that the sunset did not happen.
+   * (CodeRabbit, bedrocka-tools-calc#3.)
+   */
+  if (
+    (scenario === "2025" || scenario === "2026") &&
+    exposureVsAlternateLaw !== null &&
+    exposureVsAlternateLaw !== 0
+  ) {
     const delta = Math.abs(exposureVsAlternateLaw);
     if (delta > 0) {
       recommendations.push(
