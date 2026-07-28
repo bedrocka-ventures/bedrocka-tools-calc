@@ -4,7 +4,8 @@ import {
   computeEstateTax,
   computeEstateTaxBothScenarios,
   EXEMPTION_2025_PER_PERSON,
-  PROJECTED_EXEMPTION_2026_SUNSET_PER_PERSON,
+  EXEMPTION_2026_PER_PERSON,
+  COUNTERFACTUAL_SUNSET_EXEMPTION_PER_PERSON,
   ESTATE_TAX_RATE_TOP,
   ANNUAL_GIFT_EXCLUSION_2025,
 } from "./estate-tax";
@@ -29,7 +30,12 @@ describe("published constants match their cited primary sources", () => {
   });
 
   it("post-sunset planning figure is $7,000,000 per person (IRC §2010(c)(3)(C))", () => {
-    expect(PROJECTED_EXEMPTION_2026_SUNSET_PER_PERSON).toBe(7_000_000);
+    expect(COUNTERFACTUAL_SUNSET_EXEMPTION_PER_PERSON).toBe(7_000_000);
+    // THE ENACTED 2026 LAW. Pub. L. 119-21 (2025-07-04) amended IRC §2010(c)(3);
+    // IRS Rev. Proc. 2025-32. The TCJA sunset this module was built around did
+    // not happen — an earlier version published the ~$7M figure as the live 2026
+    // scenario on a public YMYL calculator.
+    expect(EXEMPTION_2026_PER_PERSON).toBe(15_000_000);
   });
 
   it("top rate is 40% (IRC §2001(c))", () => {
@@ -99,18 +105,34 @@ describe("the TCJA sunset is the reason this calculator exists", () => {
    * relationship ever inverts, the calculator is telling people the opposite
    * of the truth about the single biggest estate-planning question of 2026.
    */
-  it("sunsetting costs MORE tax than current law on the same estate", () => {
+  it("the enacted 2026 exemption is HIGHER than 2025 — the sunset did not happen", () => {
+    const y2025 = computeEstateTax({ grossEstate: 20_000_000, scenario: "2025" });
+    const y2026 = computeEstateTax({ grossEstate: 20_000_000, scenario: "2026" });
+    expect(y2026.exemptionPerPerson).toBe(EXEMPTION_2026_PER_PERSON);
+    expect(y2026.exemptionPerPerson).toBeGreaterThan(y2025.exemptionPerPerson);
+    // Higher exclusion ⇒ strictly less tax on the same estate. If this ever
+    // inverts, the calculator is telling people the opposite of the law.
+    expect(y2026.federalEstateTax).toBeLessThan(y2025.federalEstateTax);
+    // Neither dated scenario is a projection — both are enacted law.
+    expect(y2025.exemptionIsProjected).toBe(false);
+    expect(y2026.exemptionIsProjected).toBe(false);
+  });
+
+  it("the counterfactual sunset costs MORE than either enacted year, and says so", () => {
     const now = computeEstateTax({ grossEstate: 20_000_000, scenario: "2025" });
+    const enacted2026 = computeEstateTax({ grossEstate: 20_000_000, scenario: "2026" });
     const after = computeEstateTax({ grossEstate: 20_000_000, scenario: "2026-sunset" });
     expect(after.federalEstateTax).toBeGreaterThan(now.federalEstateTax);
-    expect(after.exemptionPerPerson).toBe(PROJECTED_EXEMPTION_2026_SUNSET_PER_PERSON);
-    // The ~$7M reverted exemption is a practitioner FORECAST, not a published
-    // figure. Since this module is public (MIT), a consumer reading the result
-    // object needs that distinction machine-readable — on a YMYL surface it is
-    // the difference between a citation and a liability.
+    expect(after.federalEstateTax).toBeGreaterThan(enacted2026.federalEstateTax);
+    expect(after.exemptionPerPerson).toBe(COUNTERFACTUAL_SUNSET_EXEMPTION_PER_PERSON);
+    // The sunset branch is HYPOTHETICAL — the law it modelled was superseded
+    // before it took effect. A consumer reading the result object has no other
+    // way to tell that apart from enacted law, and on a YMYL surface that
+    // distinction is the difference between a citation and a liability.
     expect(after.exemptionIsProjected).toBe(true);
-    // …and the statutory scenario must NOT be flagged, or the flag says nothing.
+    // …and enacted scenarios must NOT be flagged, or the flag says nothing.
     expect(now.exemptionIsProjected).toBe(false);
+    expect(enacted2026.exemptionIsProjected).toBe(false);
   });
 
   it("the exposure figure equals the actual delta between the two scenarios", () => {
@@ -124,15 +146,21 @@ describe("the TCJA sunset is the reason this calculator exists", () => {
     expect(after.federalEstateTax - now.federalEstateTax).toBeGreaterThan(0);
     expect(both.current2025.federalEstateTax).toBe(now.federalEstateTax);
     expect(both.sunset2026.federalEstateTax).toBe(after.federalEstateTax);
+    // The enacted 2026 year must be present in the pair helper — omitting it is
+    // how a surface ends up rendering only 2025 and the counterfactual.
+    expect(both.current2026.exemptionPerPerson).toBe(EXEMPTION_2026_PER_PERSON);
   });
 
-  it("the sunset scenario reports its exposure vs current law, and 2025 is the baseline", () => {
-    const now = computeEstateTax({ grossEstate: 20_000_000, scenario: "2025" });
+  it("the counterfactual's exposure is measured against ENACTED 2026 law", () => {
     const after = computeEstateTax({ grossEstate: 20_000_000, scenario: "2026-sunset" });
+    const enacted2026 = computeEstateTax({ grossEstate: 20_000_000, scenario: "2026" });
     // Positive exposure = this scenario costs MORE than the alternate law.
+    // The counterfactual's alternate is the ENACTED 2026 year it did not become
+    // — a regression here silently compared the sunset against itself (exposure
+    // 0), which is how a broken mapping hides.
     expect(after.exposureVsAlternateLaw).toBeGreaterThan(0);
     expect(after.exposureVsAlternateLaw).toBeCloseTo(
-      after.federalEstateTax - now.federalEstateTax,
+      after.federalEstateTax - enacted2026.federalEstateTax,
       2,
     );
   });
@@ -206,7 +234,9 @@ describe("invalid input is rejected, not silently coerced", () => {
 
   it("rejects non-finite values", () => {
     expect(() => computeEstateTax({ grossEstate: Number.NaN, scenario: "2025" })).toThrow();
-    expect(() => computeEstateTax({ grossEstate: Number.POSITIVE_INFINITY, scenario: "2025" })).toThrow();
+    expect(() =>
+      computeEstateTax({ grossEstate: Number.POSITIVE_INFINITY, scenario: "2025" }),
+    ).toThrow();
   });
 
   it("rejects negative debts and negative prior gifts", () => {
