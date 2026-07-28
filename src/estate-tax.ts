@@ -25,12 +25,20 @@
  * - IRS Estate Tax general reference:
  *   https://www.irs.gov/businesses/small-businesses-self-employed/estate-tax
  *
- * IMPORTANT: The TCJA sunset has been the subject of significant Congressional
- * attention in 2025-2026. As of the date this module was written (2026-05-23),
- * the One Big Beautiful Bill Act (OBBBA) is advancing in Congress and would
- * make the TCJA exemption permanent. If OBBBA or similar legislation passes,
- * the "post-sunset" scenario in this calculator would no longer apply.
- * Users should confirm current law before relying on estate plan estimates.
+ * IMPORTANT — THE SUNSET DID NOT HAPPEN (corrected 2026-07-28).
+ * An earlier version of this module modelled a TCJA sunset to ~$7M as the live
+ * 2026 scenario, on the then-accurate note that the bill was "advancing in
+ * Congress." **It was enacted.** Public Law 119-21, signed 2025-07-04, amended
+ * IRC §2010(c)(3) to set the 2026 basic exclusion at $15,000,000, indexed
+ * thereafter (IRS Rev. Proc. 2025-32; IRS estate-tax filing-threshold table).
+ * The sunset branch is retained ONLY as a labelled counterfactual for reviewing
+ * gifts planned under it — it is not current law and must never be presented as
+ * such. Caught by an automated review of the published module (CodeRabbit, on
+ * bedrocka-tools-calc#3) and verified against irs.gov before this correction.
+ *
+ * The lesson worth keeping: a "monitor its status" comment is not a control.
+ * Any constant that depends on pending legislation needs a dated re-check, or
+ * it silently becomes wrong on a live YMYL page.
  *
  * Not legal or tax advice — consult a licensed estate planning attorney and
  * CPA before taking action.
@@ -50,18 +58,56 @@ import { assertFinite, assertNonNegative } from "./types";
 export const EXEMPTION_2025_PER_PERSON = 13_990_000;
 
 /**
- * Estimated 2026 per-person exemption if TCJA sunsets without Congressional
- * action. The pre-TCJA exemption resets to 2010 law ($5,000,000 base) indexed
- * by CPI through 2026. Multiple estate planning authorities (Turney McKnight
- * at WealthCounsel, Howard Zaritsky at Tax Analysts, ACTEC Fall 2024 report)
- * project the reverted 2026 exemption at approximately $7,000,000 per person.
+ * 2026 per-person exemption — ENACTED LAW, not a projection.
  *
- * This is an estimate — the precise figure depends on CPI adjustments that
- * will be confirmed by IRS Rev. Proc. published in October 2025. The
- * $7,000,000 figure is widely used by practitioners as a conservative
- * planning assumption. See IRC §2010(c)(3)(C) for the sunset mechanism.
+ * **The TCJA sunset did not happen.** Public Law 119-21, signed July 4, 2025,
+ * amended IRC §2010(c)(3) to set the basic exclusion amount at $15,000,000 for
+ * calendar year 2026, indexed for inflation thereafter. Confirmed by IRS
+ * Rev. Proc. 2025-32 and published on the IRS estate-tax filing-threshold
+ * table ($13,990,000 for 2025 → $15,000,000 for 2026).
+ *
+ * Sources:
+ *   - Pub. L. 119-21 (2025-07-04), amending IRC §2010(c)(3)
+ *   - IRS Rev. Proc. 2025-32 (TY2026 inflation adjustments)
+ *   - https://www.irs.gov/businesses/small-businesses-self-employed/estate-tax
  */
-export const EXEMPTION_2026_SUNSET_PER_PERSON = 7_000_000;
+export const EXEMPTION_2026_PER_PERSON = 15_000_000;
+
+/**
+ * The exemption the pre-2025 sunset scenario WOULD have produced — retained
+ * only as an explicitly COUNTERFACTUAL comparison, never as current law.
+ *
+ * Before Pub. L. 119-21 was enacted, the TCJA increase was scheduled to expire
+ * on 2025-12-31 and revert to the 2010 base indexed by CPI. Practitioner
+ * consensus (WealthCounsel · Tax Analysts · ACTEC) projected ~$7,000,000. That
+ * legislation passed, so this scenario describes a world that did not occur.
+ *
+ * It is kept because estates that made large gifts in 2024-2025 planned against
+ * it, and comparing the two is still meaningful for reviewing those decisions —
+ * but any surface rendering it MUST label it counterfactual. `computeEstateTax`
+ * returns `exemptionIsProjected: true` for exactly this scenario.
+ */
+export const COUNTERFACTUAL_SUNSET_EXEMPTION_PER_PERSON = 7_000_000;
+
+/**
+ * @deprecated Was `EXEMPTION_2026_SUNSET_PER_PERSON`, then briefly
+ * `PROJECTED_EXEMPTION_2026_SUNSET_PER_PERSON`. Both names implied the sunset
+ * was the live 2026 scenario; it is not. Use `EXEMPTION_2026_PER_PERSON` for
+ * 2026 law, or `COUNTERFACTUAL_SUNSET_EXEMPTION_PER_PERSON` when deliberately
+ * modelling the world where Pub. L. 119-21 had not passed.
+ */
+export const PROJECTED_EXEMPTION_2026_SUNSET_PER_PERSON =
+  COUNTERFACTUAL_SUNSET_EXEMPTION_PER_PERSON;
+
+/**
+ * @deprecated Renamed to `PROJECTED_EXEMPTION_2026_SUNSET_PER_PERSON` on
+ * 2026-07-28. The old name read like a published figure; it is a practitioner
+ * FORECAST, and this module is now public (MIT), so the name is part of the
+ * claim a reader evaluates. Kept as an alias so no consumer breaks silently —
+ * remove once no call site references it.
+ */
+/** @deprecated see `PROJECTED_EXEMPTION_2026_SUNSET_PER_PERSON`. */
+export const EXEMPTION_2026_SUNSET_PER_PERSON = COUNTERFACTUAL_SUNSET_EXEMPTION_PER_PERSON;
 
 /**
  * Current federal estate tax top rate: 40%.
@@ -128,8 +174,17 @@ const ESTATE_TAX_BRACKETS: readonly TaxBracket[] = [
 // TYPES
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Which exemption schedule to use. */
-export type EstateTaxLawScenario = "2025" | "2026-sunset";
+/**
+ * Which exemption schedule to use.
+ *
+ *   "2025"        — enacted 2025 law ($13.99M, Rev. Proc. 2024-40)
+ *   "2026"        — enacted 2026 law ($15M, Pub. L. 119-21 → Rev. Proc. 2025-32)
+ *   "2026-sunset" — the COUNTERFACTUAL world where Pub. L. 119-21 had not
+ *                   passed and TCJA sunset to ~$7M. Not current law. Kept for
+ *                   reviewing gifts made in 2024-2025 against the plan they
+ *                   were made under; `exemptionIsProjected` is true for it.
+ */
+export type EstateTaxLawScenario = "2025" | "2026" | "2026-sunset";
 
 /** Filing / marital context for the estate. */
 export type MaritalStatus = "single" | "married";
@@ -219,6 +274,19 @@ export interface EstateTaxResult {
   exemptionPerPerson: number;
 
   /**
+   * TRUE when `exemptionPerPerson` is a PROJECTION rather than a published
+   * figure — i.e. the "2026-sunset" scenario, whose ~$7M reverted exemption is
+   * a practitioner forecast (WealthCounsel / Tax Analysts / ACTEC) pending the
+   * IRS Rev. Proc. that will confirm the CPI adjustment.
+   *
+   * Added 2026-07-28 (council: agy-regulator) because this module is now public
+   * under MIT: a consumer reading the result object has no other way to tell a
+   * projection from a statute, and on a YMYL surface that distinction is the
+   * difference between a citation and a liability.
+   */
+  exemptionIsProjected: boolean;
+
+  /**
    * Applicable exclusion amount for this filing.
    * = exemptionPerPerson for single; 2× for married (portability assumed).
    * Source: IRC §2010(c).
@@ -303,6 +371,18 @@ function computeTentativeTax(taxableAmount: number): number {
  * @throws {TypeError} if any required number input is non-finite
  * @throws {RangeError} if any dollar amount is negative
  */
+/** The per-person exclusion for a scenario. Single source for every branch. */
+function exemptionForScenario(scenario: EstateTaxLawScenario): number {
+  switch (scenario) {
+    case "2025":
+      return EXEMPTION_2025_PER_PERSON;
+    case "2026":
+      return EXEMPTION_2026_PER_PERSON;
+    case "2026-sunset":
+      return COUNTERFACTUAL_SUNSET_EXEMPTION_PER_PERSON;
+  }
+}
+
 export function computeEstateTax(inputs: EstateTaxInputs): EstateTaxResult {
   // --- Validate inputs ----------------------------------------------------
   assertFinite(inputs.grossEstate, "grossEstate");
@@ -327,16 +407,21 @@ export function computeEstateTax(inputs: EstateTaxInputs): EstateTaxResult {
     );
   }
 
-  const scenario: EstateTaxLawScenario = inputs.scenario ?? "2025";
-  if (scenario !== "2025" && scenario !== "2026-sunset") {
+  const scenario: EstateTaxLawScenario = inputs.scenario ?? "2026";
+  if (scenario !== "2025" && scenario !== "2026" && scenario !== "2026-sunset") {
     throw new RangeError(
-      `scenario must be "2025" or "2026-sunset"; got "${String(scenario)}"`,
+      `scenario must be "2025", "2026", or "2026-sunset"; got "${String(scenario)}"`,
     );
   }
 
   // --- Exemption amounts --------------------------------------------------
-  const exemptionPerPerson =
-    scenario === "2025" ? EXEMPTION_2025_PER_PERSON : EXEMPTION_2026_SUNSET_PER_PERSON;
+  // ONE mapping, used by both the primary and the alternate-law branch. They
+  // were separate expressions once, and the alternate branch silently fell
+  // through to the counterfactual for every scenario that was not "2025".
+  const exemptionPerPerson = exemptionForScenario(scenario);
+
+  // Only the sunset branch is hypothetical — both dated scenarios are enacted law.
+  const exemptionIsProjected = scenario === "2026-sunset";
 
   // Portability under IRC §2010(c): married couples effectively get 2×.
   // Simplified modeling: we assume the surviving spouse will elect DSUE.
@@ -353,9 +438,7 @@ export function computeEstateTax(inputs: EstateTaxInputs): EstateTaxResult {
   // The unified credit offsets the tax attributable to the exclusion amount.
   const combinedBase = taxableEstate + priorTaxableGifts;
   const tentativeTaxOnCombined = computeTentativeTax(combinedBase);
-  const tentativeTaxOnExclusion = computeTentativeTax(
-    Math.min(combinedBase, applicableExclusion),
-  );
+  const tentativeTaxOnExclusion = computeTentativeTax(Math.min(combinedBase, applicableExclusion));
   const unifiedCredit = tentativeTaxOnExclusion;
 
   // Tentative tax on prior gifts alone (already paid; credits reduce current
@@ -369,28 +452,21 @@ export function computeEstateTax(inputs: EstateTaxInputs): EstateTaxResult {
   );
 
   // --- Derived amounts ----------------------------------------------------
-  const taxableAmountAboveExclusion = Math.max(
-    0,
-    combinedBase - applicableExclusion,
-  );
-  const effectiveTaxRate =
-    inputs.grossEstate > 0 ? federalEstateTax / inputs.grossEstate : 0;
+  const taxableAmountAboveExclusion = Math.max(0, combinedBase - applicableExclusion);
+  const effectiveTaxRate = inputs.grossEstate > 0 ? federalEstateTax / inputs.grossEstate : 0;
   const netToHeirs = Math.max(0, inputs.grossEstate - federalEstateTax);
 
   // --- Exposure vs. alternate law ----------------------------------------
   // Compare this result against what it would be under the other scenario.
   let exposureVsAlternateLaw: number | null = null;
 
+  // The meaningful comparison is year-over-year enacted law; the counterfactual
+  // compares against the year it was a counterfactual OF.
   const alternateScenario: EstateTaxLawScenario =
-    scenario === "2025" ? "2026-sunset" : "2025";
-  const alternateExemptionPerPerson =
-    alternateScenario === "2025"
-      ? EXEMPTION_2025_PER_PERSON
-      : EXEMPTION_2026_SUNSET_PER_PERSON;
+    scenario === "2025" ? "2026" : scenario === "2026" ? "2025" : "2026";
+  const alternateExemptionPerPerson = exemptionForScenario(alternateScenario);
   const alternateApplicableExclusion =
-    maritalStatus === "married"
-      ? alternateExemptionPerPerson * 2
-      : alternateExemptionPerPerson;
+    maritalStatus === "married" ? alternateExemptionPerPerson * 2 : alternateExemptionPerPerson;
   const alternateTentativeTaxOnExclusion = computeTentativeTax(
     Math.min(combinedBase, alternateApplicableExclusion),
   );
@@ -409,28 +485,40 @@ export function computeEstateTax(inputs: EstateTaxInputs): EstateTaxResult {
 
   const exemptionLabel =
     scenario === "2025"
-      ? `$${(exemptionPerPerson / 1_000_000).toFixed(2)}M per person (2025 TCJA law)`
-      : `~$${(exemptionPerPerson / 1_000_000).toFixed(0)}M per person (2026 post-sunset estimate)`;
+      ? `$${(exemptionPerPerson / 1_000_000).toFixed(2)}M per person (2025 law, Rev. Proc. 2024-40)`
+      : scenario === "2026"
+        ? `$${(exemptionPerPerson / 1_000_000).toFixed(0)}M per person (2026 law, Pub. L. 119-21)`
+        : `~$${(exemptionPerPerson / 1_000_000).toFixed(0)}M per person (COUNTERFACTUAL — the sunset that did not happen)`;
 
   if (federalEstateTax <= 0) {
     recommendations.push(
-      `Under ${scenario === "2025" ? "current 2025 law" : "the post-TCJA 2026 law"}, this estate owes no federal estate tax. The applicable exclusion of ${Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(applicableExclusion)} (${exemptionLabel}) fully shields the taxable estate. Estate planning still matters: state estate taxes, income taxes on IRD assets, and administrative costs remain relevant.`,
+      `Under ${scenario === "2025" ? "2025 law" : scenario === "2026" ? "current 2026 law" : "the counterfactual sunset scenario"}, this estate owes no federal estate tax. The applicable exclusion of ${Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(applicableExclusion)} (${exemptionLabel}) fully shields the taxable estate. Estate planning still matters: state estate taxes, income taxes on IRD assets, and administrative costs remain relevant.`,
     );
   }
 
-  if (scenario === "2025" && exposureVsAlternateLaw !== null && exposureVsAlternateLaw < 0) {
-    // Current law costs less than sunset scenario
-    const additionalTax = Math.abs(exposureVsAlternateLaw);
-    if (additionalTax > 0) {
+  /*
+   * Fires for BOTH enacted years, not just "2025". `"2026"` is the default, so
+   * the common call — `computeEstateTax({ grossEstate })` with no scenario —
+   * would otherwise return no recommendation mentioning the correction at all,
+   * on a module whose whole point is that the sunset did not happen.
+   * (CodeRabbit, bedrocka-tools-calc#3.)
+   */
+  if (
+    (scenario === "2025" || scenario === "2026") &&
+    exposureVsAlternateLaw !== null &&
+    exposureVsAlternateLaw !== 0
+  ) {
+    const delta = Math.abs(exposureVsAlternateLaw);
+    if (delta > 0) {
       recommendations.push(
-        `If TCJA sunsets on January 1, 2026 without Congressional action, the per-person exemption would drop from $${(EXEMPTION_2025_PER_PERSON / 1_000_000).toFixed(2)}M to ~$${(EXEMPTION_2026_SUNSET_PER_PERSON / 1_000_000).toFixed(0)}M, adding approximately ${Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(additionalTax)} in federal estate tax for this estate. The OBBBA legislation advancing in Congress in 2026 would make the TCJA exemption permanent — monitor its status before year-end. Source: IRC §2010(c)(3)(C).`,
+        `The exemption ROSE for 2026: $${(EXEMPTION_2025_PER_PERSON / 1_000_000).toFixed(2)}M per person in 2025 to $${(EXEMPTION_2026_PER_PERSON / 1_000_000).toFixed(0)}M in 2026 (Pub. L. 119-21, amending IRC §2010(c)(3); IRS Rev. Proc. 2025-32) — a difference of about ${Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(delta)} in federal estate tax for this estate. The TCJA sunset that estate plans were built around in 2024-2025 did not occur.`,
       );
     }
   }
 
   if (scenario === "2026-sunset" && taxableAmountAboveExclusion > 0) {
     recommendations.push(
-      `Under the post-sunset ~$${(EXEMPTION_2026_SUNSET_PER_PERSON / 1_000_000).toFixed(0)}M exemption, this estate faces federal tax. Consider accelerating gifts into 2025 while the TCJA-elevated $${(EXEMPTION_2025_PER_PERSON / 1_000_000).toFixed(2)}M exemption is still in effect. IRS anti-clawback regulations (TD 9884, 2019) confirm that taxable gifts made under the higher TCJA exemption will not be "clawed back" even if the decedent dies after the sunset when the lower exemption is in force. Source: 26 CFR §20.2010-1(c).`,
+      `⚠️ This is the COUNTERFACTUAL scenario — the world where the TCJA sunset happened. It did not: the enacted 2026 exemption is $${(EXEMPTION_2026_PER_PERSON / 1_000_000).toFixed(0)}M per person (Pub. L. 119-21). Use it only to review gifts planned against the sunset. If large gifts were made in 2024-2025 in anticipation of it, they remain protected by the IRS anti-clawback regulations (TD 9884, 2019; 26 CFR §20.2010-1(c)) — but the planning premise has changed, so revisit the plan with your attorney.`,
     );
   }
 
@@ -453,6 +541,7 @@ export function computeEstateTax(inputs: EstateTaxInputs): EstateTaxResult {
     totalDeductions: round2(totalDeductions),
     taxableEstate: round2(taxableEstate),
     exemptionPerPerson: round2(exemptionPerPerson),
+    exemptionIsProjected,
     applicableExclusion: round2(applicableExclusion),
     taxableAmountAboveExclusion: round2(taxableAmountAboveExclusion),
     federalEstateTax: round2(federalEstateTax),
@@ -468,10 +557,19 @@ export function computeEstateTax(inputs: EstateTaxInputs): EstateTaxResult {
  * Returns the 2025 result and the 2026-sunset result together for
  * side-by-side comparison — the primary use-case for the TCJA toggle UI.
  */
-export function computeEstateTaxBothScenarios(
-  baseInputs: Omit<EstateTaxInputs, "scenario">,
-): { current2025: EstateTaxResult; sunset2026: EstateTaxResult } {
+export function computeEstateTaxBothScenarios(baseInputs: Omit<EstateTaxInputs, "scenario">): {
+  current2025: EstateTaxResult;
+  current2026: EstateTaxResult;
+  /**
+   * The counterfactual sunset. Kept in the return shape (rather than dropped)
+   * because estates that gifted in 2024-2025 planned against it — but it is NOT
+   * 2026 law, and any surface rendering it must say so. `exemptionIsProjected`
+   * is true only for this one.
+   */
+  sunset2026: EstateTaxResult;
+} {
   const current2025 = computeEstateTax({ ...baseInputs, scenario: "2025" });
+  const current2026 = computeEstateTax({ ...baseInputs, scenario: "2026" });
   const sunset2026 = computeEstateTax({ ...baseInputs, scenario: "2026-sunset" });
-  return { current2025, sunset2026 };
+  return { current2025, current2026, sunset2026 };
 }
