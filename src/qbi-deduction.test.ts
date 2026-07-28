@@ -148,10 +148,14 @@ describe("computeQbiDeduction — fully above threshold, SSTB", () => {
       isSSTB: true,
       w2Wages: 50_000, // wages do not save an SSTB above the band
     });
-    // The SSTB carve-out still zeroes the COMPUTED deduction; the §199A(i)
-    // minimum then floors it at $400 for an active taxpayer.
-    expect(r.qbiDeduction).toBe(400);
-    expect(r.minimumApplied).toBe(true);
+    // NO $400 floor: above the band an SSTB is not a qualified trade or
+    // business (§199A(d)(3)), so its income is not QBI and the taxpayer fails
+    // the §199A(i)(2)(A) "$1,000 of active QUALIFIED business income" test.
+    // Testing the raw input instead would hand $400 to exactly the taxpayer
+    // Congress excluded.
+    expect(r.qbiDeduction).toBe(0);
+    expect(r.minimumApplied).toBe(false);
+    expect(r.appliedLimitation).toBe("sstb-phaseout-full");
   });
 
   it("SSTB above the band with passive QBI stays at $0", () => {
@@ -214,7 +218,7 @@ describe("computeQbiDeduction — phase-in band, SSTB (applicable-% simplificati
     expect(r.qbiDeduction).toBe(10_000);
   });
 
-  it("SSTB phase-in with no wages: computed 0, then floored at $400 by §199A(i)", () => {
+  it("SSTB inside the band keeps its APPLICABLE% qualified, so the floor can apply", () => {
     const r = computeQbiDeduction({
       qbi: 100_000,
       taxableIncomeBeforeQbi: 239_250,

@@ -272,6 +272,19 @@ export function computeQbiDeduction(inputs: QbiDeductionInputs): QbiDeductionRes
 
   let qbiDeduction: number;
   let appliedLimitation: QbiAppliedLimitation;
+  /*
+   * QBI that counts toward the §199A(i)(2)(A) "$1,000 of active QUALIFIED
+   * business income" test — which is not the same as the `qbi` input.
+   *
+   * Under §199A(d)(3), an SSTB stops being a qualified trade or business as
+   * taxable income rises: partially through the phase-in band, entirely above
+   * it. Income from a business that is not qualified is not QBI, so a taxpayer
+   * whose only business is a fully-phased-out SSTB has $0 of qualified QBI and
+   * is NOT an applicable taxpayer — no $400 floor. Testing the raw input here
+   * would hand $400 to exactly the taxpayer Congress excluded.
+   * (Caught by CodeRabbit on bedrocka-tools-calc#4.)
+   */
+  let qualifiedQbiForMinimum = qbi;
 
   if (excess <= 0) {
     // --- Regime 1: below the threshold -----------------------------------
@@ -282,9 +295,12 @@ export function computeQbiDeduction(inputs: QbiDeductionInputs): QbiDeductionRes
   } else if (excess >= phaseOutRange) {
     // --- Regime 2: fully above the threshold + range ---------------------
     if (isSSTB) {
-      // SSTB carve-out fully eliminates the deduction above the band.
+      // SSTB carve-out fully eliminates the deduction above the band — and with
+      // it the qualified status of the income, so none of it counts toward the
+      // §199A(i) applicable-taxpayer test.
       qbiDeduction = 0;
       appliedLimitation = "sstb-phaseout-full";
+      qualifiedQbiForMinimum = 0;
     } else {
       // Non-SSTB: capped at the wage-and-property limit.
       qbiDeduction = Math.min(tentativeDeduction, wageAndPropertyLimit);
@@ -309,6 +325,8 @@ export function computeQbiDeduction(inputs: QbiDeductionInputs): QbiDeductionRes
       // magnitude of the SSTB phase-in.)
       const applicablePct = 1 - pct;
       const reducedQbi = qbi * applicablePct;
+      // Only the applicable percentage remains QUALIFIED inside the band.
+      qualifiedQbiForMinimum = reducedQbi;
       const reducedW2 = w2Wages * applicablePct;
       const reducedUbia = ubia * applicablePct;
 
@@ -330,7 +348,7 @@ export function computeQbiDeduction(inputs: QbiDeductionInputs): QbiDeductionRes
    */
   const minimumApplied =
     activeQbi &&
-    qbi >= QBI_MINIMUM_ACTIVE_QBI_FLOOR_2026 &&
+    qualifiedQbiForMinimum >= QBI_MINIMUM_ACTIVE_QBI_FLOOR_2026 &&
     qbiDeduction < QBI_MINIMUM_DEDUCTION_2026;
   if (minimumApplied) {
     qbiDeduction = QBI_MINIMUM_DEDUCTION_2026;
