@@ -61,7 +61,17 @@ export const EXEMPTION_2025_PER_PERSON = 13_990_000;
  * $7,000,000 figure is widely used by practitioners as a conservative
  * planning assumption. See IRC §2010(c)(3)(C) for the sunset mechanism.
  */
-export const EXEMPTION_2026_SUNSET_PER_PERSON = 7_000_000;
+export const PROJECTED_EXEMPTION_2026_SUNSET_PER_PERSON = 7_000_000;
+
+/**
+ * @deprecated Renamed to `PROJECTED_EXEMPTION_2026_SUNSET_PER_PERSON` on
+ * 2026-07-28. The old name read like a published figure; it is a practitioner
+ * FORECAST, and this module is now public (MIT), so the name is part of the
+ * claim a reader evaluates. Kept as an alias so no consumer breaks silently —
+ * remove once no call site references it.
+ */
+export const EXEMPTION_2026_SUNSET_PER_PERSON =
+  PROJECTED_EXEMPTION_2026_SUNSET_PER_PERSON;
 
 /**
  * Current federal estate tax top rate: 40%.
@@ -219,6 +229,19 @@ export interface EstateTaxResult {
   exemptionPerPerson: number;
 
   /**
+   * TRUE when `exemptionPerPerson` is a PROJECTION rather than a published
+   * figure — i.e. the "2026-sunset" scenario, whose ~$7M reverted exemption is
+   * a practitioner forecast (WealthCounsel / Tax Analysts / ACTEC) pending the
+   * IRS Rev. Proc. that will confirm the CPI adjustment.
+   *
+   * Added 2026-07-28 (council: agy-regulator) because this module is now public
+   * under MIT: a consumer reading the result object has no other way to tell a
+   * projection from a statute, and on a YMYL surface that distinction is the
+   * difference between a citation and a liability.
+   */
+  exemptionIsProjected: boolean;
+
+  /**
    * Applicable exclusion amount for this filing.
    * = exemptionPerPerson for single; 2× for married (portability assumed).
    * Source: IRC §2010(c).
@@ -336,7 +359,9 @@ export function computeEstateTax(inputs: EstateTaxInputs): EstateTaxResult {
 
   // --- Exemption amounts --------------------------------------------------
   const exemptionPerPerson =
-    scenario === "2025" ? EXEMPTION_2025_PER_PERSON : EXEMPTION_2026_SUNSET_PER_PERSON;
+    scenario === "2025" ? EXEMPTION_2025_PER_PERSON : PROJECTED_EXEMPTION_2026_SUNSET_PER_PERSON;
+
+  const exemptionIsProjected = scenario === "2026-sunset";
 
   // Portability under IRC §2010(c): married couples effectively get 2×.
   // Simplified modeling: we assume the surviving spouse will elect DSUE.
@@ -386,7 +411,7 @@ export function computeEstateTax(inputs: EstateTaxInputs): EstateTaxResult {
   const alternateExemptionPerPerson =
     alternateScenario === "2025"
       ? EXEMPTION_2025_PER_PERSON
-      : EXEMPTION_2026_SUNSET_PER_PERSON;
+      : PROJECTED_EXEMPTION_2026_SUNSET_PER_PERSON;
   const alternateApplicableExclusion =
     maritalStatus === "married"
       ? alternateExemptionPerPerson * 2
@@ -423,14 +448,14 @@ export function computeEstateTax(inputs: EstateTaxInputs): EstateTaxResult {
     const additionalTax = Math.abs(exposureVsAlternateLaw);
     if (additionalTax > 0) {
       recommendations.push(
-        `If TCJA sunsets on January 1, 2026 without Congressional action, the per-person exemption would drop from $${(EXEMPTION_2025_PER_PERSON / 1_000_000).toFixed(2)}M to ~$${(EXEMPTION_2026_SUNSET_PER_PERSON / 1_000_000).toFixed(0)}M, adding approximately ${Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(additionalTax)} in federal estate tax for this estate. The OBBBA legislation advancing in Congress in 2026 would make the TCJA exemption permanent — monitor its status before year-end. Source: IRC §2010(c)(3)(C).`,
+        `If TCJA sunsets on January 1, 2026 without Congressional action, the per-person exemption would drop from $${(EXEMPTION_2025_PER_PERSON / 1_000_000).toFixed(2)}M to ~$${(PROJECTED_EXEMPTION_2026_SUNSET_PER_PERSON / 1_000_000).toFixed(0)}M, adding approximately ${Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(additionalTax)} in federal estate tax for this estate. The OBBBA legislation advancing in Congress in 2026 would make the TCJA exemption permanent — monitor its status before year-end. Source: IRC §2010(c)(3)(C).`,
       );
     }
   }
 
   if (scenario === "2026-sunset" && taxableAmountAboveExclusion > 0) {
     recommendations.push(
-      `Under the post-sunset ~$${(EXEMPTION_2026_SUNSET_PER_PERSON / 1_000_000).toFixed(0)}M exemption, this estate faces federal tax. Consider accelerating gifts into 2025 while the TCJA-elevated $${(EXEMPTION_2025_PER_PERSON / 1_000_000).toFixed(2)}M exemption is still in effect. IRS anti-clawback regulations (TD 9884, 2019) confirm that taxable gifts made under the higher TCJA exemption will not be "clawed back" even if the decedent dies after the sunset when the lower exemption is in force. Source: 26 CFR §20.2010-1(c).`,
+      `Under the post-sunset ~$${(PROJECTED_EXEMPTION_2026_SUNSET_PER_PERSON / 1_000_000).toFixed(0)}M exemption, this estate faces federal tax. Consider accelerating gifts into 2025 while the TCJA-elevated $${(EXEMPTION_2025_PER_PERSON / 1_000_000).toFixed(2)}M exemption is still in effect. IRS anti-clawback regulations (TD 9884, 2019) confirm that taxable gifts made under the higher TCJA exemption will not be "clawed back" even if the decedent dies after the sunset when the lower exemption is in force. Source: 26 CFR §20.2010-1(c).`,
     );
   }
 
@@ -453,6 +478,7 @@ export function computeEstateTax(inputs: EstateTaxInputs): EstateTaxResult {
     totalDeductions: round2(totalDeductions),
     taxableEstate: round2(taxableEstate),
     exemptionPerPerson: round2(exemptionPerPerson),
+    exemptionIsProjected,
     applicableExclusion: round2(applicableExclusion),
     taxableAmountAboveExclusion: round2(taxableAmountAboveExclusion),
     federalEstateTax: round2(federalEstateTax),

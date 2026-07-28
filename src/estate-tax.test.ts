@@ -4,7 +4,7 @@ import {
   computeEstateTax,
   computeEstateTaxBothScenarios,
   EXEMPTION_2025_PER_PERSON,
-  EXEMPTION_2026_SUNSET_PER_PERSON,
+  PROJECTED_EXEMPTION_2026_SUNSET_PER_PERSON,
   ESTATE_TAX_RATE_TOP,
   ANNUAL_GIFT_EXCLUSION_2025,
 } from "./estate-tax";
@@ -29,7 +29,7 @@ describe("published constants match their cited primary sources", () => {
   });
 
   it("post-sunset planning figure is $7,000,000 per person (IRC §2010(c)(3)(C))", () => {
-    expect(EXEMPTION_2026_SUNSET_PER_PERSON).toBe(7_000_000);
+    expect(PROJECTED_EXEMPTION_2026_SUNSET_PER_PERSON).toBe(7_000_000);
   });
 
   it("top rate is 40% (IRC §2001(c))", () => {
@@ -103,7 +103,14 @@ describe("the TCJA sunset is the reason this calculator exists", () => {
     const now = computeEstateTax({ grossEstate: 20_000_000, scenario: "2025" });
     const after = computeEstateTax({ grossEstate: 20_000_000, scenario: "2026-sunset" });
     expect(after.federalEstateTax).toBeGreaterThan(now.federalEstateTax);
-    expect(after.exemptionPerPerson).toBe(EXEMPTION_2026_SUNSET_PER_PERSON);
+    expect(after.exemptionPerPerson).toBe(PROJECTED_EXEMPTION_2026_SUNSET_PER_PERSON);
+    // The ~$7M reverted exemption is a practitioner FORECAST, not a published
+    // figure. Since this module is public (MIT), a consumer reading the result
+    // object needs that distinction machine-readable — on a YMYL surface it is
+    // the difference between a citation and a liability.
+    expect(after.exemptionIsProjected).toBe(true);
+    // …and the statutory scenario must NOT be flagged, or the flag says nothing.
+    expect(now.exemptionIsProjected).toBe(false);
   });
 
   it("the exposure figure equals the actual delta between the two scenarios", () => {
