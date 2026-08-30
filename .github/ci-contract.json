@@ -1,0 +1,40 @@
+{
+  "$schema": "https://raw.githubusercontent.com/bedrocka-ventures/bedrocka-ci/main/.github/policy/ci-contract.schema.json",
+  "version": "1.0.0",
+  "repo": "bedrocka-tools-calc",
+  "owner": "byron",
+  "last_reviewed": "2026-08-30",
+  "ci_posture": {
+    "concurrency_required": true,
+    "timeout_required": true,
+    "reusable_library": {
+      "adopted": false,
+      "ref": null,
+      "migration_owed": true,
+      "migration_tracking": "DEV-016 follow-up"
+    },
+    "monorepo": {
+      "tool": "none",
+      "affected_only": { "status": "none", "scoped_tasks": [], "target_tasks": [] },
+      "remote_cache": { "wired": false, "read_only_in_pr": false }
+    },
+    "event_scoping": { "heavy_gates_moved_to_merge_queue_or_schedule": false }
+  },
+  "spend_authority": {
+    "billing_pool": "bedrocka-ventures-org",
+    "tier": "enterprise-trial",
+    "monthly_minute_ceiling": 2000,
+    "budget_alert": { "exists": true, "threshold_pct": 70 },
+    "spend_guardian_wired": true,
+    "authorized_spenders": ["github-actions-bot", "byron"],
+    "owner": "byron"
+  },
+  "waivers": [
+    {
+      "rule": "budget_alert",
+      "reason": "Org budget alert being configured by Byron per DEV-016; remove once live.",
+      "owner": "byron",
+      "expires": "2026-09-16"
+    }
+  ]
+}
